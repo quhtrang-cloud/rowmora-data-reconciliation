@@ -220,7 +220,9 @@ export default function ComparisonPage({
   const reviewRef = useRef<HTMLElement>(null);
   const restoredComparisonRef = useRef(false);
   const onComparisonCompleteRef = useRef(onComparisonComplete);
-  onComparisonCompleteRef.current = onComparisonComplete;
+  useEffect(() => {
+    onComparisonCompleteRef.current = onComparisonComplete;
+  }, [onComparisonComplete]);
 
   const sourceA = isSwapped ? files[1] : files[0];
   const sourceB = isSwapped ? files[0] : files[1];
@@ -283,9 +285,10 @@ export default function ComparisonPage({
       } else {
         window.localStorage.setItem(reviewStorageKey, JSON.stringify(reviewEntries));
       }
-      setReviewStorageError("");
+      // Schedule UI feedback outside the synchronous effect body.
+      queueMicrotask(() => setReviewStorageError(""));
     } catch {
-      setReviewStorageError("Reviews could not be saved in this browser. Export your work before leaving.");
+      queueMicrotask(() => setReviewStorageError("Reviews could not be saved in this browser. Export your work before leaving."));
     }
   }, [reviewEntries, reviewStorageKey]);
 
@@ -444,28 +447,36 @@ export default function ComparisonPage({
   // Do not call onComparisonComplete here: resuming must not trigger another save.
   useEffect(() => {
     if (restoredComparisonRef.current || !initialSettings || files.length !== 2) return;
-    restoredComparisonRef.current = true;
-    const a = initialSettings.isSwapped ? files[1] : files[0];
-    const b = initialSettings.isSwapped ? files[0] : files[1];
-    const { matchingColumn: keyA, matchingColumnB: keyB, columnMappings: mappings } = initialSettings;
-    if (!a?.rows.length || !b?.rows.length ||
-        !Object.keys(a.rows[0]).includes(keyA) ||
-        !Object.keys(b.rows[0]).includes(keyB) || mappings.length === 0) {
-      setError("Saved comparison settings are no longer valid. Please configure the comparison again.");
-      return;
-    }
-    try {
-      const comparison = compareRows(a.rows, b.rows, keyA, {
-        sourceBMatchingColumn: keyB,
-        columnMappings: mappings,
-      });
-      const storageKey = comparisonStorageKey(a.rows, b.rows, keyA, keyB, mappings);
-      setReviewEntries(loadReviews(storageKey, comparison.rows.length));
-      setReviewStorageKey(storageKey);
-      setResult(comparison);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to resume this comparison.");
-    }
+
+    // Restore after the effect setup. The cleanup cancels pending work when
+    // React re-runs effects (including Strict Mode development checks).
+    const timer = window.setTimeout(() => {
+      if (restoredComparisonRef.current) return;
+      restoredComparisonRef.current = true;
+      const a = initialSettings.isSwapped ? files[1] : files[0];
+      const b = initialSettings.isSwapped ? files[0] : files[1];
+      const { matchingColumn: keyA, matchingColumnB: keyB, columnMappings: mappings } = initialSettings;
+      if (!a?.rows.length || !b?.rows.length ||
+          !Object.keys(a.rows[0]).includes(keyA) ||
+          !Object.keys(b.rows[0]).includes(keyB) || mappings.length === 0) {
+        setError("Saved comparison settings are no longer valid. Please configure the comparison again.");
+        return;
+      }
+      try {
+        const comparison = compareRows(a.rows, b.rows, keyA, {
+          sourceBMatchingColumn: keyB,
+          columnMappings: mappings,
+        });
+        const storageKey = comparisonStorageKey(a.rows, b.rows, keyA, keyB, mappings);
+        setReviewEntries(loadReviews(storageKey, comparison.rows.length));
+        setReviewStorageKey(storageKey);
+        setResult(comparison);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Unable to resume this comparison.");
+      }
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, [files, initialSettings]);
 
   async function handleExcelExport() {
