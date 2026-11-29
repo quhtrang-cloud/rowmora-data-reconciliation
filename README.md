@@ -4,7 +4,7 @@
 
 Rowmora is a responsive web application built with React and TypeScript that helps users compare two datasets, identify missing or differing records, and investigate data inconsistencies.
 
-It supports CSV and Excel (`.xlsx`) files, including worksheet and header row selection. Users can match records across sources, map corresponding columns, review differences, and export results without checking spreadsheets row by row.
+It supports CSV and Excel (`.xlsx`) files, including worksheet and header row selection. Users can match records across sources, map corresponding columns, review differences, track review decisions and notes, save a comparison workspace locally, and export results without checking spreadsheets row by row.
 
 **[Live Demo](https://rowmora-csv-compare.vercel.app/)**
 
@@ -40,14 +40,30 @@ Rowmora highlights differences and matching issues, but does not decide which so
 
 - **Duplicate key detection** - Identify duplicate matching identifiers.
 - **Missing key detection** - Flag records with missing matching values.
-- **Needs review** - Separate records that cannot be matched reliably for further investigation.
+- **Matching-key issues** - List records excluded from automatic matching because their keys are missing or duplicated.
+- **Record review workflow** - Mark compared records as **Needs review**, **Reviewed**, or **Needs follow-up**.
+- **Review notes** - Add notes to individual compared records to document findings and next steps.
+- **Review progress** - Track completed reviews and filter records by review status.
+- **Locally retained reviews** - Review decisions and notes are stored in browser local storage for the associated comparison; users can clear them.
+
+### Save and Resume
+
+- **Save workspace** - Save a comparison workspace in the browser for later use, with user confirmation.
+- **Resume comparison** - Return to a saved workspace without uploading the same files again.
+- **Local browser storage** - Saved workspace data uses IndexedDB; it is not an account-based or cross-device sync service.
+- **Clear saved data** - Remove saved workspace data when it is no longer needed.
+
+Saved workspaces and review notes are local to the browser and device. They may be lost if browser storage is cleared, and they should not be treated as a backup.
 
 ### Export
 
-- **Excel workbook** - Export comparison results with separate sheets for the summary, comparison details, and records needing review.
-- **Comparison CSV** - Export comparison records and detected differences.
-- **Review CSV** - Export records requiring manual review.
-- **Full result exports** - Exports are not restricted by the currently selected table filter.
+- **Excel workbook** - Export a summary, detailed comparison results (including review statuses and notes), and a separate sheet for matching-key issues.
+- **Comparison CSV** - Export compared records, field-level differences, review statuses, and notes.
+- **Matching-key issues CSV** - Export records with missing or duplicate matching keys for separate investigation.
+- **Full result exports** - Exports include all applicable records, regardless of the active table filter.
+- **Spreadsheet-safe text** - CSV and Excel exports prefix potentially formula-like text to reduce spreadsheet formula injection risks.
+
+For records with multiple changed fields, the detailed export includes one row per difference. **Unchanged** records have a review status of **Not needed**. Matching-key issues are distinct from the review statuses assigned to compared records.
 
 ### User Interface
 
@@ -59,23 +75,21 @@ Rowmora highlights differences and matching issues, but does not decide which so
 
 ### Comparison Settings
 
-Choose matching keys and map corresponding columns across two sources.
+Choose matching keys and map corresponding columns across two data sources.
 
-![Comparison settings showing record matching and column mapping](docs/images/comparison-settings.png)
+![Comparison settings showing matching keys and column mapping](docs/images/comparison-settings.png)
 
-### Results Overview and Export
+### Results Overview
 
-Review comparison counts, inspect records needing attention, and download results.
+Explore comparison summaries, matching-key issues, and export options.
 
-![Results overview with export options, status counts, and review issues](docs/images/results-overview.png)
+![Rowmora comparison results overview](docs/images/results-overview.png)
 
 ### Difference Highlighting
 
-Inspect field-level differences and filter the comparison table by status.
+Inspect field-level differences and filter comparison results.
 
-![Comparison details table showing highlighted differences](docs/images/difference-highlighting.png)
-
-> Screenshots are stored in `docs/images/`. Make sure the three image files use the names referenced above.
+![Comparison table with highlighted field differences](docs/images/difference-highlighting.png)
 
 ## How It Works
 
@@ -92,8 +106,9 @@ Rowmora follows a two-step workflow: prepare the data sources, then configure an
 1. Select the matching key for Source A and the corresponding key for Source B.
 2. Review automatically suggested column mappings and adjust or skip fields as needed.
 3. Run the comparison.
-4. Review status counts, highlighted field differences, and matching issues.
-5. Filter the table or export the results for further analysis.
+4. Review status counts, highlighted field differences, and matching-key issues.
+5. Mark compared records as Reviewed or Needs follow-up, and add review notes where appropriate.
+6. Filter the table, export the results, or save the workspace to resume later.
 
 Matching keys should contain unique, non-empty values for reliable matching. Mapped columns should represent comparable information.
 
@@ -110,7 +125,9 @@ Matching keys should contain unique, non-empty values for reliable matching. Map
 
 ### Reviewing Matching Issues
 
-Records with missing or duplicate matching keys cannot always be matched safely. Rowmora lists these in **Needs review** rather than treating ambiguous matches as reliable results. Users should investigate these records before relying on the comparison.
+Records with missing or duplicate matching keys cannot always be matched safely. Rowmora lists them separately as **matching-key issues** and excludes them from automatic matching. Users should investigate these records before relying on the comparison.
+
+This is different from the **Needs review** status in the record review workflow: that status applies to records that were included in the comparison but have not yet been marked Reviewed or Needs follow-up.
 
 ## Tech Stack
 
@@ -126,13 +143,15 @@ Records with missing or duplicate matching keys cannot always be matched safely.
 | Vitest | Automated unit testing |
 | ESLint | Static code analysis |
 
-The application uses a custom React hook for theme management and separates file parsing, comparison logic, and interface components.
+The application uses a custom React hook for theme management and separates file parsing, comparison logic, export utilities, browser storage, and interface components. Browser localStorage and IndexedDB support local review persistence and workspace resume.
 
 ## Testing
 
-Rowmora uses **Vitest** for automated unit testing. The current suite contains **18 tests** across comparison logic and difference-highlighting utilities.
+Rowmora uses **Vitest** for automated unit testing. The test suite includes **29 tests across 3 test files**:
 
-Tests cover record comparison behavior and the formatting of highlighted differences, including relevant edge cases.
+- `compareRows.test.ts` - 11 tests for matching, classification, column mapping, validation, and matching-key edge cases.
+- `highlightDifferences.test.ts` - 7 tests for difference-highlighting behavior.
+- `exportComparison.test.ts` - 11 tests for export-row preparation, review statuses and notes, and matching-key issue data.
 
 Run the tests in watch mode:
 
@@ -143,10 +162,10 @@ npm test
 Run the test suite once:
 
 ```bash
-npm run test:run
+npx vitest run
 ```
 
-These tests validate selected units of application logic. They do not establish complete test coverage or WCAG conformance. Broader integration and end-to-end tests remain future work.
+These tests validate selected units of application logic. They do not establish complete test coverage, validate downloaded CSV/XLSX files end to end, or demonstrate WCAG conformance. Browser-storage integration tests, accessibility audits, and end-to-end workflow tests remain future work.
 
 ## Getting Started
 
@@ -205,7 +224,7 @@ Rowmora includes sample inventory datasets in `public/samples/`:
 
 - `inventory-old.csv`
 - `inventory-new.csv`
-- An Excel reconciliation sample workbook
+- `rowmora-reconciliation-sample.xlsx` - an Excel reconciliation sample workbook
 
 The CSV examples include product identifiers, names, categories, stock quantities, prices, and suppliers. They demonstrate changed values, records found in only one source, and unchanged records.
 
@@ -223,38 +242,59 @@ The sample data is illustrative and does not represent live inventory or verifie
 
 ```text
 rowmora/
+├── .github/
 ├── docs/
 │   └── images/
 │       ├── comparison-settings.png
-│       ├── results-overview.png
-│       └── difference-highlighting.png
+│       ├── difference-highlighting.png
+│       └── results-overview.png
 ├── public/
 │   ├── samples/
+│   │   ├── inventory-old.csv
+│   │   ├── inventory-new.csv
+│   │   └── rowmora-reconciliation-sample.xlsx
 │   ├── favicon.svg
 │   └── rowmora-mark.svg
 ├── src/
 │   ├── components/
 │   │   └── ui/
+│   │       └── Button/
+│   │           ├── Button.tsx
+│   │           └── Button.module.css
 │   ├── features/
 │   │   ├── comparison/
+│   │   │   ├── ComparisonPage.tsx
+│   │   │   └── ComparisonPage.module.css
 │   │   └── upload/
+│   │       ├── FileDropzone.tsx
+│   │       ├── FileDropzone.module.css
+│   │       ├── UploadPage.tsx
+│   │       └── UploadPage.module.css
 │   ├── hooks/
+│   │   └── useTheme.ts
 │   ├── styles/
+│   │   └── tokens.css
 │   ├── utils/
 │   │   ├── compareRows.ts
 │   │   ├── compareRows.test.ts
+│   │   ├── exportComparison.ts
+│   │   ├── exportComparison.test.ts
 │   │   ├── highlightDifferences.ts
 │   │   ├── highlightDifferences.test.ts
 │   │   ├── parseCsv.ts
-│   │   └── parseExcel.ts
+│   │   ├── parseExcel.ts
+│   │   └── workspaceStorage.ts
 │   ├── App.tsx
+│   ├── App.css
+│   ├── index.css
 │   └── main.tsx
+├── index.html
 ├── package.json
 ├── README.md
 └── vite.config.ts
 ```
 
-This is a simplified view of the main source directories. Generated directories such as `node_modules/` and `dist/` are omitted.
+This is a simplified view of the project. Generated directories such as `node_modules/` and `dist/` are omitted.
 
 ## Design and Development
 
@@ -272,15 +312,18 @@ The comparison logic is kept separate from presentation components to make it ea
 - Does not automatically determine which source is correct or whether a discrepancy is a business error.
 - Does not automatically reconcile conflicting records.
 - Records with missing or duplicate matching keys require manual review.
+- Review data and saved workspaces are stored locally in the browser, not synchronized between devices.
+- Clearing browser storage or using a different browser may make saved workspaces and reviews unavailable.
+- The current automated tests do not cover the full save/resume workflow or actual downloaded files.
 - Performance with very large datasets has not yet been established.
 
 ## Planned Improvements
 
-- Integration and end-to-end tests for key workflows.
+- Integration and end-to-end tests for upload, comparison, review, export, and save/resume workflows.
 - Continuous integration for automated test and build checks.
 - Search and sorting for comparison results.
 - Performance improvements for larger datasets.
-- Additional validation for unusual file structures and edge cases.
+- Additional validation for unusual file structures, exported file content, and edge cases.
 - More advanced reconciliation rules for business datasets.
 
 ## Deployment

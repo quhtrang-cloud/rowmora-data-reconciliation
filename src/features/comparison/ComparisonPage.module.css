@@ -360,9 +360,9 @@
 }
 
 .mappingStatusMapped {
-  border-color: #d0e5d7;
-  background: #e5f2e9;
-  color: #286647;
+  border-color: var(--color-border);
+  background: var(--color-success-soft);
+  color: var(--color-success);
 }
 
 .mappingStatusSkipped {
@@ -440,27 +440,27 @@
 }
 
 .summaryCard:nth-child(1) {
-  background: #e5f2e9;
-  border-color: #d0e5d7;
-  color: #286647;
+  background: var(--color-success-soft);
+  border-color: var(--color-border);
+  color: var(--color-success);
 }
 
 .summaryCard:nth-child(2) {
-  background: #f9e9e7;
-  border-color: #efd5d1;
-  color: #a44842;
+  background: var(--color-danger-soft);
+  border-color: var(--color-border);
+  color: var(--color-danger);
 }
 
 .summaryCard:nth-child(3) {
-  background: #fff1d7;
-  border-color: #f0dfb9;
-  color: #986214;
+  background: var(--color-warning-soft);
+  border-color: var(--color-border);
+  color: var(--color-warning);
 }
 
 .summaryCard:nth-child(4) {
-  background: #e9eeeb;
-  border-color: #d8e1db;
-  color: #53665d;
+  background: var(--color-neutral-soft);
+  border-color: var(--color-border);
+  color: var(--color-text-secondary);
 }
 
 .summaryCard:hover {
@@ -616,7 +616,7 @@
 
 .exportButtonPrimary {
   background: var(--color-primary);
-  color: #fff;
+  color: var(--color-text-on-primary);
 }
 
 .exportButtonPrimary:hover:not(:disabled) {
@@ -664,7 +664,7 @@
   position: relative;
   margin-top: var(--space-8);
   padding: 28px;
-  border: 1px solid #eadbb9;
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
   box-shadow: var(--shadow-sm);
@@ -677,7 +677,7 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 4px;
-  background: #c99747;
+  background: var(--color-accent);
 }
 
 .reviewHeader {
@@ -702,17 +702,17 @@
   height: 28px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #fff1d7;
-  color: #986214;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
   font-weight: 700;
 }
 
 .issueBadge {
   padding: 6px 12px;
-  border: 1px solid #f0dfb9;
+  border: 1px solid var(--color-border);
   border-radius: 999px;
-  background: #fff1d7;
-  color: #986214;
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
   font-size: 0.8125rem;
   font-weight: 600;
   white-space: nowrap;
@@ -1086,7 +1086,7 @@
 .resetMappingButton:focus-visible,
 .exportButton:focus-visible,
 .exportButtonPrimary:focus-visible {
-  outline: 3px solid var(--color-primary);
+  outline: 3px solid var(--color-focus);
   outline-offset: 3px;
 }
 
@@ -1242,4 +1242,377 @@
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
   font-weight: 700;
+}
+
+/* Record review: compact summary above the comparison table. */
+.recordReviewPanel {
+  margin: 0 0 var(--space-4);
+  padding: 14px 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.recordReviewHeader,
+.reviewProgressLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.reviewProgressTitle {
+  margin: 0;
+  color: var(--color-text);
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.reviewProgressCount {
+  color: var(--color-primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.reviewProgressMeta {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.reviewProgressTrack {
+  height: 6px;
+  margin-top: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+}
+
+.reviewProgressTrack > span {
+  display: block;
+  height: 100%;
+  background: var(--color-primary);
+  transition: width 160ms ease;
+}
+
+/* Filters stay on one line where space allows. */
+.tableHeading {
+  flex-wrap: wrap;
+}
+
+.tableFilters {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+
+.tableFilters .filterGroup {
+  display: flex;
+  width: auto;
+  align-items: center;
+  flex-direction: row;
+  gap: 8px;
+}
+
+.tableFilters .filterSelect {
+  width: auto;
+  max-width: 100%;
+}
+
+/* Keep header and cell alignment consistent. */
+.table th,
+.table td {
+  padding: 14px 16px;
+  text-align: left;
+}
+
+.table th {
+  vertical-align: middle;
+}
+
+.table td {
+  vertical-align: middle;
+}
+
+.table th:nth-child(4),
+.table td:nth-child(4),
+.table th:nth-child(5),
+.table td:nth-child(5) {
+  min-width: 160px;
+}
+
+.table th:nth-child(3),
+.table td:nth-child(3) {
+  min-width: 220px;
+}
+
+.reviewCell {
+  min-width: 245px;
+}
+
+.reviewCellContent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.reviewCellActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+.reviewStatus {
+  display: inline-block;
+  padding: 4px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.reviewStatus_open {
+  background: var(--color-neutral-soft);
+  color: var(--color-text);
+}
+
+.reviewStatus_reviewed {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.reviewStatus_follow_up {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.reviewNotNeeded {
+  color: var(--color-text-secondary);
+  font-size: 0.8125rem;
+}
+
+.reviewEditButton {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.reviewEditButton:hover {
+  background: var(--color-surface-sage);
+}
+
+.reviewEditor {
+  display: grid;
+  width: min(280px, 100%);
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+}
+
+.reviewEditor label {
+  color: var(--color-text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.reviewEditor .filterSelect {
+  width: 100%;
+}
+
+.reviewNotes {
+  width: 100%;
+  min-height: 80px;
+  padding: 10px;
+  resize: vertical;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.875rem;
+}
+
+.reviewSavedHint {
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+}
+
+.reviewEditButton:focus-visible,
+.reviewNotes:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+}
+
+@media (max-width: 700px) {
+  .tableFilters {
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 480px) {
+  .tableFilters .filterGroup {
+    flex-wrap: wrap;
+  }
+
+  .recordReviewPanel {
+    padding: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reviewProgressTrack > span {
+    transition: none;
+  }
+}
+
+
+/* ============================================================
+   Comparison details - refined contrast and balanced columns
+   Desktop: six columns fit the available width; A and B are equal.
+   Narrow viewports: preserve readable widths with horizontal scroll.
+   ============================================================ */
+
+/* Use Rowmora's theme colors, with a distinct table header. */
+.tableWrapper {
+  --comparison-header-bg: var(--color-table-header);
+  --comparison-header-text: var(--color-text);
+  --comparison-grid: var(--color-border);
+  border-color: var(--comparison-grid);
+  background: var(--color-surface);
+}
+
+:global([data-theme="dark"]) .tableWrapper,
+:global(.dark) .tableWrapper {
+  --comparison-header-bg: var(--color-table-header);
+  --comparison-header-text: var(--color-text);
+  --comparison-grid: var(--color-border);
+}
+
+/* Restrict fixed-layout sizing to the main comparison table only. */
+.comparisonTable {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.comparisonTable .keyColumn {
+  width: 16%;
+}
+
+.comparisonTable .statusColumn {
+  width: 15%;
+}
+
+.comparisonTable .fieldColumn {
+  width: 15%;
+}
+
+.comparisonTable .sourceColumn {
+  width: 19%;
+}
+
+.comparisonTable .reviewColumn {
+  width: 19%;
+}
+
+.comparisonTable th {
+  background: var(--comparison-header-bg);
+  color: var(--comparison-header-text);
+  border-bottom: 1px solid var(--comparison-grid);
+  font-weight: 700;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Keep the paired key header on one line when desktop space allows. */
+@media (min-width: 1100px) {
+  .comparisonTable th:first-child {
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
+}
+
+.comparisonTable th,
+.comparisonTable td {
+  min-width: 0;
+  padding: 15px 14px;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  vertical-align: middle;
+}
+
+/* Override older nth-child min-width rules causing horizontal overflow. */
+.comparisonTable th:nth-child(3),
+.comparisonTable td:nth-child(3),
+.comparisonTable th:nth-child(4),
+.comparisonTable td:nth-child(4),
+.comparisonTable th:nth-child(5),
+.comparisonTable td:nth-child(5),
+.comparisonTable .detailsCell,
+.comparisonTable .reviewCell {
+  min-width: 0;
+}
+
+.comparisonTable td {
+  border-bottom-color: var(--comparison-grid);
+}
+
+.comparisonTable tbody tr:hover td {
+  background: var(--color-table-hover);
+}
+
+.comparisonTable .reviewCellContent,
+.comparisonTable .reviewCellActions {
+  min-width: 0;
+}
+
+.comparisonTable .reviewCellActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.comparisonTable .reviewStatus {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+/* At laptop widths, favor fitting the entire table over large padding. */
+@media (min-width: 901px) and (max-width: 1250px) {
+  .comparisonTable th,
+  .comparisonTable td {
+    padding: 13px 9px;
+    font-size: 0.8125rem;
+  }
+
+}
+
+/* On small screens a readable, scrollable table is preferable. */
+@media (max-width: 900px) {
+  .comparisonTable {
+    min-width: 960px;
+  }
 }

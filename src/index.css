@@ -1,5 +1,4 @@
 @import url("https://fonts.googleapis.com/css2?family=Fraunces:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap");
-
 @import "./styles/tokens.css";
 
 *,
@@ -31,13 +30,8 @@ textarea {
   font: inherit;
 }
 
-button {
-  cursor: pointer;
-}
-
-button:disabled {
-  cursor: not-allowed;
-}
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
 
 :focus-visible {
   outline: 3px solid var(--color-focus);

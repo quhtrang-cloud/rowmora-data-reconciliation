@@ -14,12 +14,81 @@ import {
   exportComparisonExcel,
 } from "../../utils/exportComparison";
 import { getDifferenceSegments } from "../../utils/highlightDifferences";
+import type { SavedWorkspace } from "../../utils/workspaceStorage";
 import styles from "./ComparisonPage.module.css";
 
 type ComparisonPageProps = {
   files: ParsedFile[];
   onBack: () => void;
+  initialSettings?: SavedWorkspace["settings"] | null;
+  onComparisonComplete?: (settings: SavedWorkspace["settings"]) => void;
 };
+
+type ReviewStatus = "open" | "reviewed" | "follow_up";
+type ReviewEntry = { status: ReviewStatus; note: string };
+const reviewStatusLabels: Record<ReviewStatus, string> = {
+  open: "Needs review",
+  reviewed: "Reviewed",
+  follow_up: "Needs follow-up",
+};
+
+// Review data stays in this browser. No spreadsheet rows are stored.
+const REVIEW_STORAGE_PREFIX = "rowmora:reviews:v1:";
+
+function comparisonStorageKey(
+  sourceARows: ParsedFile["rows"],
+  sourceBRows: ParsedFile["rows"],
+  keyA: string,
+  keyB: string,
+  mappings: ColumnMapping[]
+): string {
+  // Include actual source contents and mapping settings, not filenames alone.
+  // Two independent 32-bit hashes reduce accidental collisions.
+  const input = JSON.stringify({
+    sourceARows,
+    sourceBRows,
+    keyA,
+    keyB,
+    mappings: [...mappings].sort((a, b) =>
+      a.sourceA.localeCompare(b.sourceA) || a.sourceB.localeCompare(b.sourceB)
+    ),
+  });
+
+  let first = 2166136261;
+  let second = 2246822519;
+  for (let i = 0; i < input.length; i += 1) {
+    const character = input.charCodeAt(i);
+    first = Math.imul(first ^ character, 16777619);
+    second = Math.imul(second ^ character, 3266489917);
+  }
+  return `${REVIEW_STORAGE_PREFIX}${input.length.toString(36)}-${(first >>> 0).toString(36)}-${(second >>> 0).toString(36)}`;
+}
+
+function loadReviews(storageKey: string, rowCount: number): Record<number, ReviewEntry> {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+
+    const valid: Record<number, ReviewEntry> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      const index = Number(key);
+      if (!Number.isInteger(index) || index < 0 || index >= rowCount) continue;
+      if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+      const entry = value as Record<string, unknown>;
+      if (
+        (entry.status === "open" || entry.status === "reviewed" || entry.status === "follow_up") &&
+        typeof entry.note === "string"
+      ) {
+        valid[index] = { status: entry.status, note: entry.note.slice(0, 1000) };
+      }
+    }
+    return valid;
+  } catch {
+    return {};
+  }
+}
 
 const statuses: RowStatus[] = [
   "added",
@@ -112,15 +181,17 @@ function scrollToElement(element: HTMLElement | null) {
 export default function ComparisonPage({
   files,
   onBack,
+  initialSettings,
+  onComparisonComplete,
 }: ComparisonPageProps) {
-  const [isSwapped, setIsSwapped] = useState(false);
-  const [matchingColumn, setMatchingColumn] = useState("");
-  const [matchingColumnB, setMatchingColumnB] = useState("");
+  const [isSwapped, setIsSwapped] = useState(initialSettings?.isSwapped ?? false);
+  const [matchingColumn, setMatchingColumn] = useState(initialSettings?.matchingColumn ?? "");
+  const [matchingColumnB, setMatchingColumnB] = useState(initialSettings?.matchingColumnB ?? "");
   const [columnMappings, setColumnMappings] = useState<
     ColumnMapping[]
-  >([]);
+  >(initialSettings?.columnMappings ?? []);
   const [mappingInitialized, setMappingInitialized] =
-    useState(false);
+    useState(Boolean(initialSettings));
 
   const [result, setResult] = useState<ComparisonResult | null>(
     null
@@ -135,10 +206,21 @@ export default function ComparisonPage({
   >([]);
   const [exportError, setExportError] = useState("");
   const [exportingExcel, setExportingExcel] = useState(false);
+  // Indices are safe within a comparison because the storage key includes both
+  // source datasets and the matching/mapping configuration.
+  const [reviewEntries, setReviewEntries] = useState<Record<number, ReviewEntry>>({});
+  const [reviewStorageKey, setReviewStorageKey] = useState<string | null>(null);
+  const [reviewStorageError, setReviewStorageError] = useState("");
+  const [reviewFilter, setReviewFilter] = useState<ReviewStatus | "all">("all");
+  const [editingReview, setEditingReview] = useState<number | null>(null);
+
 
   const resultsRef = useRef<HTMLElement>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
   const reviewRef = useRef<HTMLElement>(null);
+  const restoredComparisonRef = useRef(false);
+  const onComparisonCompleteRef = useRef(onComparisonComplete);
+  onComparisonCompleteRef.current = onComparisonComplete;
 
   const sourceA = isSwapped ? files[1] : files[0];
   const sourceB = isSwapped ? files[0] : files[1];
@@ -165,13 +247,55 @@ export default function ComparisonPage({
   const skippedCount =
     availableA.length - effectiveMappings.length;
 
+  const reviewableRows = result?.rows.filter((row) => row.status !== "unchanged") ?? [];
+  const reviewedCount = result?.rows.reduce(
+    (count, row, index) => count + (row.status !== "unchanged" && reviewEntries[index]?.status === "reviewed" ? 1 : 0),
+    0
+  ) ?? 0;
+  const followUpCount = result?.rows.reduce(
+    (count, row, index) => count + (row.status !== "unchanged" && reviewEntries[index]?.status === "follow_up" ? 1 : 0),
+    0
+  ) ?? 0;
   const visibleRows = result
-    ? result.rows.filter(
-        (row) =>
-          activeFilter === "all" ||
-          row.status === activeFilter
+    ? result.rows.filter((row, index) =>
+        (activeFilter === "all" || row.status === activeFilter) &&
+        (reviewFilter === "all" ||
+          (row.status !== "unchanged" && (reviewEntries[index]?.status ?? "open") === reviewFilter))
       )
     : [];
+
+  function updateReview(index: number, patch: Partial<ReviewEntry>) {
+    setReviewEntries((current) => ({
+      ...current,
+      [index]: {
+        ...(current[index] ?? { status: "open", note: "" }),
+        ...patch,
+      },
+    }));
+  }
+
+  // Persist only review metadata; never save uploaded spreadsheet contents.
+  useEffect(() => {
+    if (!reviewStorageKey) return;
+    try {
+      if (Object.keys(reviewEntries).length === 0) {
+        window.localStorage.removeItem(reviewStorageKey);
+      } else {
+        window.localStorage.setItem(reviewStorageKey, JSON.stringify(reviewEntries));
+      }
+      setReviewStorageError("");
+    } catch {
+      setReviewStorageError("Reviews could not be saved in this browser. Export your work before leaving.");
+    }
+  }, [reviewEntries, reviewStorageKey]);
+
+  function clearSavedReviews() {
+    if (!reviewStorageKey) return;
+    // Updating the state also removes the saved entries through the effect.
+    setReviewEntries({});
+    setEditingReview(null);
+    setReviewFilter("all");
+  }
 
   const duplicateCount =
     result?.issues.filter(
@@ -202,6 +326,11 @@ export default function ComparisonPage({
     setActiveFilter("all");
     setIsReviewOpen(false);
     setExpandedIssues([]);
+    setReviewEntries({});
+    setReviewStorageKey(null);
+    setReviewStorageError("");
+    setReviewFilter("all");
+    setEditingReview(null);
   }
 
   function updateMappings(next: ColumnMapping[]) {
@@ -286,7 +415,22 @@ export default function ComparisonPage({
         }
       );
 
+      const storageKey = comparisonStorageKey(
+        sourceA.rows,
+        sourceB.rows,
+        matchingColumn,
+        matchingColumnB,
+        effectiveMappings
+      );
+      setReviewEntries(loadReviews(storageKey, comparison.rows.length));
+      setReviewStorageKey(storageKey);
       setResult(comparison);
+      onComparisonCompleteRef.current?.({
+        isSwapped,
+        matchingColumn,
+        matchingColumnB,
+        columnMappings: effectiveMappings,
+      });
     } catch (err) {
       setError(
         err instanceof Error
@@ -295,6 +439,34 @@ export default function ComparisonPage({
       );
     }
   }
+
+  // Rebuild the result from saved settings when a workspace is resumed.
+  // Do not call onComparisonComplete here: resuming must not trigger another save.
+  useEffect(() => {
+    if (restoredComparisonRef.current || !initialSettings || files.length !== 2) return;
+    restoredComparisonRef.current = true;
+    const a = initialSettings.isSwapped ? files[1] : files[0];
+    const b = initialSettings.isSwapped ? files[0] : files[1];
+    const { matchingColumn: keyA, matchingColumnB: keyB, columnMappings: mappings } = initialSettings;
+    if (!a?.rows.length || !b?.rows.length ||
+        !Object.keys(a.rows[0]).includes(keyA) ||
+        !Object.keys(b.rows[0]).includes(keyB) || mappings.length === 0) {
+      setError("Saved comparison settings are no longer valid. Please configure the comparison again.");
+      return;
+    }
+    try {
+      const comparison = compareRows(a.rows, b.rows, keyA, {
+        sourceBMatchingColumn: keyB,
+        columnMappings: mappings,
+      });
+      const storageKey = comparisonStorageKey(a.rows, b.rows, keyA, keyB, mappings);
+      setReviewEntries(loadReviews(storageKey, comparison.rows.length));
+      setReviewStorageKey(storageKey);
+      setResult(comparison);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to resume this comparison.");
+    }
+  }, [files, initialSettings]);
 
   async function handleExcelExport() {
     if (!result || exportingExcel) return;
@@ -308,7 +480,7 @@ export default function ComparisonPage({
         sourceBName: getSourceName(sourceB),
         sourceAKey: matchingColumn,
         sourceBKey: matchingColumnB,
-      });
+      }, reviewEntries);
     } catch (err) {
       setExportError(
         err instanceof Error
@@ -781,8 +953,8 @@ export default function ComparisonPage({
                 </h3>
 
                 <p>
-                  Export your full results, including
-                  records hidden by the current filter.
+                  Export all comparison results, including review statuses
+                  and notes, regardless of active filters.
                 </p>
               </div>
 
@@ -806,10 +978,9 @@ export default function ComparisonPage({
                       <h4>Excel workbook</h4>
 
                       <p>
-                        All results in one workbook,
-                        with separate sheets for the
-                        summary, comparison details,
-                        and records needing review.
+                        A complete workbook with summary,
+                        comparison details, review statuses,
+                        notes, and matching-key issues.
                       </p>
                     </div>
                   </div>
@@ -845,9 +1016,8 @@ export default function ComparisonPage({
                       <h4>Comparison CSV</h4>
 
                       <p>
-                        Download matched, added, and
-                        removed records, including
-                        any differences found.
+                        All compared records, their differences,
+                        review statuses, and notes in CSV format.
                       </p>
                     </div>
                   </div>
@@ -856,7 +1026,7 @@ export default function ComparisonPage({
                     type="button"
                     className={styles.exportButton}
                     onClick={() =>
-                      exportComparisonCsv(result)
+                      exportComparisonCsv(result, reviewEntries)
                     }
                   >
                     Download comparison CSV
@@ -869,13 +1039,11 @@ export default function ComparisonPage({
               {result.issues.length > 0 && (
                 <div className={styles.exportReview}>
                   <div>
-                    <h4>Records needing review</h4>
+                    <h4>Matching-key issues</h4>
 
                     <p>
-                      Records with missing or duplicate
-                      matching keys. These were excluded
-                      from automatic matching and need
-                      to be checked separately.
+                      Records with missing or duplicate matching
+                      keys, excluded from automatic comparison.
                     </p>
                   </div>
 
@@ -886,7 +1054,7 @@ export default function ComparisonPage({
                       exportIssuesCsv(result)
                     }
                   >
-                    Download review CSV
+                    Download issues CSV
                   </button>
                 </div>
               )}
@@ -1429,49 +1597,45 @@ export default function ComparisonPage({
               ref={detailsRef}
               className={styles.detailsSection}
             >
-              <div
-                className={styles.tableHeading}
-              >
-                <h3
-                  className={styles.tableTitle}
-                >
-                  Comparison details
-                </h3>
+              <div className={styles.tableHeading}>
+                <h3 className={styles.tableTitle}>Comparison details</h3>
 
-                <div
-                  className={styles.filterGroup}
-                >
-                  <label htmlFor="status-filter">
-                    Show
-                  </label>
+                <div className={styles.tableFilters}>
+                  <div className={styles.filterGroup}>
+                    <label htmlFor="status-filter">Show</label>
+                    <select
+                      id="status-filter"
+                      className={styles.filterSelect}
+                      value={activeFilter}
+                      onChange={(event) =>
+                        handleFilterChange(event.target.value as RowStatus | "all")
+                      }
+                    >
+                      <option value="all">All records</option>
+                      {statuses.map((status) => (
+                        <option key={status} value={status}>
+                          {status}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                  <select
-                    id="status-filter"
-                    className={
-                      styles.filterSelect
-                    }
-                    value={activeFilter}
-                    onChange={(event) =>
-                      handleFilterChange(
-                        event.target.value as
-                          | RowStatus
-                          | "all"
-                      )
-                    }
-                  >
-                    <option value="all">
-                      All records
-                    </option>
-
-                    {statuses.map((status) => (
-                      <option
-                        key={status}
-                        value={status}
-                      >
-                        {status}
-                      </option>
-                    ))}
-                  </select>
+                  <div className={styles.filterGroup}>
+                    <label htmlFor="review-filter">Review status</label>
+                    <select
+                      id="review-filter"
+                      className={styles.filterSelect}
+                      value={reviewFilter}
+                      onChange={(event) =>
+                        setReviewFilter(event.target.value as ReviewStatus | "all")
+                      }
+                    >
+                      <option value="all">All review statuses</option>
+                      <option value="open">Needs review</option>
+                      <option value="reviewed">Reviewed</option>
+                      <option value="follow_up">Needs follow-up</option>
+                    </select>
+                  </div>
                 </div>
               </div>
 
@@ -1498,13 +1662,54 @@ export default function ComparisonPage({
                 </p>
               </div>
 
+              {/* Compact review progress sits beside the results, before the table. */}
+              <section className={styles.recordReviewPanel} aria-labelledby="record-review-title">
+                <div className={styles.recordReviewHeader}>
+                  <div className={styles.reviewProgressLabel}>
+                    <h4 id="record-review-title" className={styles.reviewProgressTitle}>
+                      Review progress
+                    </h4>
+                    <span className={styles.reviewProgressCount}>
+                      {reviewedCount} of {reviewableRows.length} completed
+                    </span>
+                  </div>
+                  <p className={styles.reviewProgressMeta}>
+                    {reviewableRows.length - reviewedCount - followUpCount} needs review
+                    {" · "}{reviewedCount} reviewed
+                    {" · "}{followUpCount} needs follow-up
+                  </p>
+                </div>
+                <div
+                  className={styles.reviewProgressTrack}
+                  role="progressbar"
+                  aria-label="Completed reviews"
+                  aria-valuemin={0}
+                  aria-valuemax={reviewableRows.length}
+                  aria-valuenow={reviewedCount}
+                >
+                  <span
+                    style={{
+                      width: `${reviewableRows.length ? (reviewedCount / reviewableRows.length) * 100 : 0}%`,
+                    }}
+                  />
+                </div>
+              </section>
+
               <div
                 className={styles.tableWrapper}
                 role="region"
                 aria-label="Comparison details"
                 tabIndex={0}
               >
-                <table className={styles.table}>
+                <table className={`${styles.table} ${styles.comparisonTable}`}>
+                  <colgroup>
+                    <col className={styles.keyColumn} />
+                    <col className={styles.statusColumn} />
+                    <col className={styles.fieldColumn} />
+                    <col className={styles.sourceColumn} />
+                    <col className={styles.sourceColumn} />
+                    <col className={styles.reviewColumn} />
+                  </colgroup>
                   <thead>
                     <tr>
                       <th scope="col">
@@ -1518,9 +1723,7 @@ export default function ComparisonPage({
                         Status
                       </th>
 
-                      <th scope="col">
-                        Column
-                      </th>
+                      <th scope="col">Column</th>
 
                       <th
                         scope="col"
@@ -1541,6 +1744,7 @@ export default function ComparisonPage({
                         {getSourceName(sourceB)}{" "}
                         (B)
                       </th>
+                      <th scope="col">Review</th>
                     </tr>
                   </thead>
 
@@ -1548,7 +1752,7 @@ export default function ComparisonPage({
                     {visibleRows.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={5}
+                          colSpan={6}
                           className={
                             styles.emptyState
                           }
@@ -1620,7 +1824,6 @@ export default function ComparisonPage({
                                     difference.column
                                   }
                                 </td>
-
                                 <td>
                                   {row.status ===
                                   "changed"
@@ -1652,6 +1855,108 @@ export default function ComparisonPage({
                                         ? "Not present"
                                         : "—"}
                                 </td>
+                                {index === 0 && (
+                                  <td
+                                    rowSpan={differences.length}
+                                    className={styles.reviewCell}
+                                  >
+                                    {row.status === "unchanged" ? (
+                                      <span className={styles.reviewNotNeeded}>
+                                        Not needed
+                                      </span>
+                                    ) : (() => {
+                                      const reviewIndex = result.rows.indexOf(row);
+                                      const entry = reviewEntries[reviewIndex] ?? {
+                                        status: "open" as ReviewStatus,
+                                        note: "",
+                                      };
+
+                                      return (
+                                        <div className={styles.reviewCellContent}>
+                                          <div className={styles.reviewCellActions}>
+                                            <span
+                                              className={`${styles.reviewStatus} ${styles[`reviewStatus_${entry.status}`]}`}
+                                            >
+                                              {reviewStatusLabels[entry.status]}
+                                            </span>
+                                            <button
+                                              type="button"
+                                              className={styles.reviewEditButton}
+                                              style={{
+                                                border: "none",
+                                                background: "transparent",
+                                                boxShadow: "none",
+                                                borderRadius: 4,
+                                                padding: "6px 4px",
+                                                minHeight: 36,
+                                                textDecoration: "underline",
+                                                textUnderlineOffset: "3px",
+                                              }}
+                                              aria-label={`${editingReview === reviewIndex ? "Close review" : entry.status === "open" ? "Review" : "Edit review"} for ${row.key}`}
+                                              aria-expanded={editingReview === reviewIndex}
+                                              aria-controls={`record-review-${reviewIndex}`}
+                                              onClick={() =>
+                                                setEditingReview(
+                                                  editingReview === reviewIndex ? null : reviewIndex
+                                                )
+                                              }
+                                            >
+                                              {editingReview === reviewIndex
+                                                ? "Close"
+                                                : entry.status === "open"
+                                                  ? "Review"
+                                                  : "Edit"}
+                                            </button>
+                                          </div>
+
+                                          {editingReview === reviewIndex && (
+                                            <div
+                                              id={`record-review-${reviewIndex}`}
+                                              className={styles.reviewEditor}
+                                            >
+                                              <label htmlFor={`review-status-${reviewIndex}`}>
+                                                Status
+                                              </label>
+                                              <select
+                                                id={`review-status-${reviewIndex}`}
+                                                className={styles.filterSelect}
+                                                value={entry.status}
+                                                onChange={(event) =>
+                                                  updateReview(reviewIndex, {
+                                                    status: event.target.value as ReviewStatus,
+                                                  })
+                                                }
+                                              >
+                                                <option value="open">Needs review</option>
+                                                <option value="reviewed">Reviewed</option>
+                                                <option value="follow_up">Needs follow-up</option>
+                                              </select>
+                                              <label htmlFor={`review-note-${reviewIndex}`}>
+                                                Notes
+                                              </label>
+                                              <textarea
+                                                id={`review-note-${reviewIndex}`}
+                                                className={styles.reviewNotes}
+                                                value={entry.note}
+                                                maxLength={1000}
+                                                rows={3}
+                                                placeholder="Add a review note (optional)"
+                                                onChange={(event) =>
+                                                  updateReview(reviewIndex, {
+                                                    note: event.target.value,
+                                                  })
+                                                }
+                                              />
+                                              <span className={styles.reviewSavedHint}>
+                                                Saved in this browser for this comparison
+                                              </span>
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    })()}
+                                  </td>
+                                )}
                               </tr>
                             )
                           );
@@ -1666,12 +1971,42 @@ export default function ComparisonPage({
                 className={
                   styles.comparisonNote
                 }
+                style={{ marginTop: 12, marginBottom: 0 }}
               >
                 Differences show values recorded
                 in each source. They do not
                 necessarily indicate a change
                 over time or a business error.
               </p>
+
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap", padding: "10px 0 0", marginTop: 0 }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "var(--color-text-secondary, #65736b)", fontSize: "0.8125rem" }}>
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" />
+                  </svg>
+                  Reviews saved locally
+                </span>
+                <button
+                  type="button"
+                  className={styles.reviewEditButton}
+                  onClick={() => {
+                    if (window.confirm("Clear all saved review statuses and notes for this comparison? This cannot be undone.")) {
+                      clearSavedReviews();
+                    }
+                  }}
+                  disabled={Object.keys(reviewEntries).length === 0}
+                  aria-label="Clear saved reviews for this comparison"
+                  style={{ fontSize: "0.8125rem", padding: "7px 10px", opacity: Object.keys(reviewEntries).length === 0 ? .55 : 1 }}
+                >
+                  Clear reviews
+                </button>
+              </div>
+              {reviewStorageError && (
+                <p className={styles.error} role="alert">{reviewStorageError}</p>
+              )}
+
+
+
             </div>
           </section>
         )}

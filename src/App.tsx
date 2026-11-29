@@ -3,6 +3,7 @@ import { Button } from "./components/ui/Button/Button";
 import { UploadPage, type ParsedFile } from "./features/upload/UploadPage";
 import ComparisonPage from "./features/comparison/ComparisonPage";
 import { useTheme } from "./hooks/useTheme";
+import { loadWorkspace, saveWorkspace, clearWorkspace, type SavedWorkspace } from "./utils/workspaceStorage";
 import "./App.css";
 
 type Page = "welcome" | "upload" | "comparison";
@@ -44,6 +45,16 @@ function App() {
   const [files, setFiles] = useState<File[]>([]);
   const [parsedFiles, setParsedFiles] = useState<ParsedFile[]>([]);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
+  const [workspace, setWorkspace] = useState<SavedWorkspace | null>(null);
+  const [activeSettings, setActiveSettings] = useState<SavedWorkspace["settings"] | null>(null);
+  const [storageReady, setStorageReady] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState("");
+  const [isSavingWorkspace, setIsSavingWorkspace] = useState(false);
+  const saveInProgress = useRef(false);
+  const [saveConsent, setSaveConsent] = useState(false);
+  const [pendingSave, setPendingSave] = useState<SavedWorkspace["settings"] | null>(null);
+  const saveDialogRef = useRef<HTMLDivElement>(null);
+  const saveButtonRef = useRef<HTMLButtonElement>(null);
   const { theme, toggleTheme } = useTheme();
   const aboutButtonRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
@@ -94,8 +105,29 @@ function App() {
     };
   }, [isAboutOpen]);
 
+  // Wait for IndexedDB before interpreting a direct #/compare URL.
+  useEffect(() => {
+    let cancelled = false;
+    loadWorkspace()
+      .then((saved) => {
+        if (cancelled) return;
+        setWorkspace(saved);
+        if (pageFromHash() === "comparison" && saved?.sources.length === 2) {
+          setParsedFiles(saved.sources);
+          setActiveSettings(saved.settings);
+          setSaveConsent(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setWorkspaceError("Saved comparisons are unavailable in this browser.");
+      })
+      .finally(() => { if (!cancelled) setStorageReady(true); });
+    return () => { cancelled = true; };
+  }, []);
+
   // Sync browser Back/Forward with the two-step workflow.
   useEffect(() => {
+    if (!storageReady) return;
     function handleHistoryChange() {
       const requested = pageFromHash();
       const nextPage = requested === "comparison" && parsedFiles.length !== 2
@@ -119,7 +151,7 @@ function App() {
       window.removeEventListener("popstate", handleHistoryChange);
       window.removeEventListener("hashchange", handleHistoryChange);
     };
-  }, [parsedFiles.length]);
+  }, [parsedFiles.length, storageReady]);
 
   function navigateTo(page: Page, replace = false) {
     if (replace) {
@@ -134,9 +166,98 @@ function App() {
   }
 
   function handleContinue(nextFiles: ParsedFile[]) {
+    setActiveSettings(null);
+    setSaveConsent(false);
+    setPendingSave(null);
     setParsedFiles(nextFiles);
     navigateTo("comparison");
   }
+
+  function resumeWorkspace() {
+    if (!workspace || workspace.sources.length !== 2) return;
+    setParsedFiles(workspace.sources);
+    setActiveSettings(workspace.settings);
+    setSaveConsent(true);
+    navigateTo("comparison");
+  }
+
+  function startNewComparison() {
+    setSaveConsent(false);
+    setPendingSave(null);
+    setActiveSettings(null);
+    setParsedFiles([]);
+    setFiles([]);
+    navigateTo("upload");
+  }
+
+  async function removeSavedWorkspace() {
+    if (!window.confirm("Delete the saved comparison from this browser? Your review notes may remain separately saved.")) return;
+    try {
+      await clearWorkspace();
+      setWorkspace(null);
+      setWorkspaceError("");
+    } catch {
+      setWorkspaceError("Could not delete the saved comparison.");
+    }
+  }
+
+  async function persistComparison(settings: SavedWorkspace["settings"]) {
+    if (saveInProgress.current) return;
+    saveInProgress.current = true;
+    setIsSavingWorkspace(true);
+    const nextWorkspace: SavedWorkspace = {
+      version: 1,
+      savedAt: Date.now(),
+      sources: parsedFiles,
+      settings,
+    };
+    try {
+      await saveWorkspace(nextWorkspace);
+      setWorkspace(nextWorkspace);
+      setSaveConsent(true);
+      setWorkspaceError("");
+    } catch {
+      setWorkspaceError("Unable to save this comparison. Export your results before leaving.");
+    } finally {
+      saveInProgress.current = false;
+      setIsSavingWorkspace(false);
+    }
+  }
+
+  function handleComparisonComplete(settings: SavedWorkspace["settings"]) {
+    if (saveConsent) {
+      void persistComparison(settings);
+    } else {
+      setPendingSave(settings);
+    }
+  }
+
+  function confirmSaveComparison() {
+    if (!pendingSave) return;
+    const settings = pendingSave;
+    setPendingSave(null);
+    void persistComparison(settings);
+  }
+
+  useEffect(() => {
+    if (!pendingSave) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    saveButtonRef.current?.focus();
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setPendingSave(null);
+      if (event.key !== "Tab") return;
+      const controls = Array.from(saveDialogRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? []);
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (first && last && event.shiftKey && document.activeElement === first) {
+        event.preventDefault(); last.focus();
+      } else if (first && last && !event.shiftKey && document.activeElement === last) {
+        event.preventDefault(); first.focus();
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => { document.removeEventListener("keydown", handleKeyDown); previousFocus?.focus(); };
+  }, [pendingSave]);
 
   function showHowItWorks() {
     if (currentPage !== "welcome") {
@@ -165,14 +286,39 @@ function App() {
             </h1>
 
             <p className="welcome__description">
-              Compare two spreadsheets, find missing records, spot differences, and review issues that need attention.
+              Compare CSV and Excel files, spot missing records and differences, and keep track of what needs review.
             </p>
 
             <div className="welcome__actions">
-              <Button type="button" onClick={() => navigateTo("upload")}>Start a comparison</Button>
+              <Button type="button" onClick={startNewComparison}>Start a comparison</Button>
+              {workspace && (
+                <button type="button" onClick={resumeWorkspace} className="site-header__about">
+                  Resume previous comparison
+                </button>
+              )}
             </div>
 
             <p className="welcome__note">Compare CSV and Excel (.xlsx) files. No sign-up required.</p>
+            {workspace && (
+              <section className="welcome-saved" aria-label="Previous comparison">
+                <span className="welcome-saved__icon" aria-hidden="true">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8l-5-5H8Z" />
+                    <path d="M14 3v5h5M7 13h10M7 17h7" />
+                  </svg>
+                </span>
+                <div className="welcome-saved__details">
+                  <strong>Previous comparison</strong>
+                  <span>{workspace.sources.map((source) => source.sheetName || source.fileName).join(" vs ")}</span>
+                </div>
+                <button type="button" className="welcome-saved__clear" onClick={removeSavedWorkspace} aria-label="Clear saved comparison" title="Clear saved comparison">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v7m4-7v7" />
+                  </svg>
+                </button>
+              </section>
+            )}
+            {workspaceError && <p role="alert">{workspaceError}</p>}
           </div>
 
           <section className="welcome-preview" aria-label="Example file comparison results">
@@ -261,7 +407,7 @@ function App() {
             <article className="how-it-works__step">
               <span className="how-it-works__number" aria-hidden="true">01</span>
               <h3>Choose your sources</h3>
-              <p>Upload CSV or Excel files, then choose the worksheets and header rows you need.</p>
+              <p>Upload CSV or Excel files, then select the worksheets and header rows you need.</p>
             </article>
             <article className="how-it-works__step">
               <span className="how-it-works__number" aria-hidden="true">02</span>
@@ -271,7 +417,7 @@ function App() {
             <article className="how-it-works__step">
               <span className="how-it-works__number" aria-hidden="true">03</span>
               <h3>Review and export</h3>
-              <p>Explore differences, investigate matching issues, and export results to CSV or Excel.</p>
+              <p>Inspect differences, track review progress, add notes, and export your results.</p>
             </article>
           </div>
         </div>
@@ -282,7 +428,7 @@ function App() {
 
   return (
     <div className="app">
-      <div className="app__layout" inert={isAboutOpen}>
+      <div className="app__layout" inert={isAboutOpen || Boolean(pendingSave)}>
         <header className="site-header">
           <div className="site-header__inner">
             <button type="button" className="site-header__brand" onClick={() => navigateTo("welcome")} aria-label="Rowmora — back to home">
@@ -312,13 +458,26 @@ function App() {
 
         <div className="app__main">
           {/* Keep UploadPage mounted so worksheet and header-row choices survive navigation. */}
-          <div hidden={currentPage !== "upload"}>
+          <div hidden={!storageReady || currentPage !== "upload"}>
             <UploadPage files={files} onFilesChange={setFiles} onContinue={handleContinue} />
           </div>
-          {currentPage === "comparison" && (
-            <ComparisonPage files={parsedFiles} onBack={() => navigateTo("upload", true)} />
+          {storageReady && currentPage === "comparison" && (
+            <ComparisonPage
+              key={activeSettings ? `resume-${workspace?.savedAt ?? 0}` : `new-${parsedFiles.map((file) => file.fileName).join("|")}`}
+              files={parsedFiles}
+              initialSettings={activeSettings}
+              onComparisonComplete={handleComparisonComplete}
+              onBack={() => {
+                if (files.length !== 2) {
+                  window.alert("Original files are not available after resuming. Upload them again to edit worksheet settings.");
+                }
+                navigateTo("upload", true);
+              }}
+            />
           )}
-          {currentPage === "welcome" && renderPage()}
+          {isSavingWorkspace && <p role="status">Saving comparison locally…</p>}
+          {currentPage !== "welcome" && workspaceError && <p role="alert">{workspaceError}</p>}
+          {storageReady && currentPage === "welcome" && renderPage()}
         </div>
 
         <footer className="site-footer">
@@ -333,6 +492,24 @@ function App() {
         </footer>
       </div>
 
+      {pendingSave && (
+        <div style={{ position: "fixed", inset: 0, zIndex: 1000, display: "grid", placeItems: "center", padding: 20, background: "rgba(18, 24, 21, 0.52)" }}>
+          <div ref={saveDialogRef} role="dialog" aria-modal="true" aria-labelledby="save-workspace-title" aria-describedby="save-workspace-description"
+            style={{ width: "min(100%, 440px)", padding: "clamp(22px, 4vw, 32px)", borderRadius: 18, background: "var(--color-bg, #f8f6f1)", color: "var(--color-text, #24352e)", border: "1px solid var(--color-border, #d9ddd7)", boxShadow: "0 24px 70px rgba(0,0,0,.18)" }}>
+            <p style={{ fontSize: 12, letterSpacing: ".1em", textTransform: "uppercase", opacity: .7, margin: "0 0 12px" }}>SAVE WORKSPACE</p>
+            <h2 id="save-workspace-title" style={{ margin: "0 0 12px", fontSize: "1.4rem" }}>Save this comparison?</h2>
+            <p id="save-workspace-description" style={{ lineHeight: 1.65, margin: "0 0 22px", opacity: .82 }}>
+              Your files and comparison settings will be stored locally in this browser, not uploaded to a server, so you can resume later.
+              {workspace ? " This will replace your previously saved comparison." : ""}
+            </p>
+            <div style={{ display: "flex", justifyContent: "flex-end", flexWrap: "wrap", gap: 10 }}>
+              <button type="button" onClick={() => setPendingSave(null)} style={{ padding: "11px 18px", borderRadius: 10, border: "1px solid #aab8ae", background: "transparent", color: "inherit", cursor: "pointer", font: "inherit" }}>Not now</button>
+              <button ref={saveButtonRef} type="button" onClick={confirmSaveComparison} style={{ padding: "11px 18px", borderRadius: 10, border: "1px solid #315b49", background: "#315b49", color: "#fff", cursor: "pointer", font: "inherit", fontWeight: 600 }}>Save comparison</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {isAboutOpen && (
         <div className="about-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setIsAboutOpen(false); }}>
           <section ref={dialogRef} className="about-dialog" role="dialog" aria-modal="true" aria-labelledby="about-title" aria-describedby="about-description">
@@ -343,7 +520,7 @@ function App() {
 
             <h2 id="about-title">A clearer way to work with data.</h2>
             <p id="about-description" className="about-dialog__intro">
-              Rowmora is a React and TypeScript application for comparing CSV and Excel datasets from different sources. Match records, map corresponding columns, and examine field-level differences in one place. Records with missing or duplicate matching keys are flagged separately for review. Development is ongoing, with further reconciliation features planned.
+              Rowmora helps you compare spreadsheets from different sources without manually checking every record. Match records, map columns, spot differences, and flag missing or duplicate keys. Keep track of your review progress, add notes, and export your findings when you're ready.
             </p>
 
             <div className="about-dialog__features">
@@ -351,21 +528,21 @@ function App() {
                 <span className="about-dialog__featureIcon" aria-hidden="true">01</span>
                 <div>
                   <h3>Prepare sources</h3>
-                  <p>Upload CSV or Excel files and choose worksheets and header rows.</p>
+                  <p>Upload CSV or Excel files and select the worksheets and header rows you need.</p>
                 </div>
               </div>
               <div className="about-dialog__feature">
                 <span className="about-dialog__featureIcon" aria-hidden="true">02</span>
                 <div>
                   <h3>Compare records</h3>
-                  <p>Match records by identifier and compare mapped fields across sources.</p>
+                  <p>Match records across sources, map columns, and highlight differences.</p>
                 </div>
               </div>
               <div className="about-dialog__feature">
                 <span className="about-dialog__featureIcon" aria-hidden="true">03</span>
                 <div>
-                  <h3>Investigate issues</h3>
-                  <p>Review differences and inspect records with missing or duplicate keys.</p>
+                  <h3>Review findings</h3>
+                  <p>Investigate matching issues, add review notes, and export your results.</p>
                 </div>
               </div>
             </div>
