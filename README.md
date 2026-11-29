@@ -338,4 +338,4 @@ Vite generates the production build in the `dist/` directory.
 
 **Trang Nguyen**
 
-[GitHub](https://github.com/quhtrang-cloud) - [Portfolio](https://my-portfolio-ivory-ten-46.vercel.app/)
+[Portfolio](https://my-portfolio-ivory-ten-46.vercel.app/)
