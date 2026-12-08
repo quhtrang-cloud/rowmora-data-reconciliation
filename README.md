@@ -151,13 +151,13 @@ The application uses a custom React hook for theme management and separates file
 
 Rowmora uses **Vitest** for unit testing and **Playwright** for end-to-end (E2E) browser testing. The latest local runs passed **29 unit tests** and **51 Playwright E2E executions** across Chromium, Firefox, and WebKit (17 E2E scenarios run on each browser).
 
-### Unit Testing — Vitest
+### Unit Testing - Vitest
 
 The unit suite includes **29 tests across 3 files**:
 
-- `src/utils/compareRows.test.ts` — 11 tests covering record matching, classification, column mapping, validation, and matching-key edge cases.
-- `src/utils/highlightDifferences.test.ts` — 7 tests covering difference-highlighting behaviour.
-- `src/utils/exportComparison.test.ts` — 11 tests covering export-row preparation, review statuses and notes, and matching-key issue data.
+- `src/utils/compareRows.test.ts` - 11 tests covering record matching, classification, column mapping, validation, and matching-key edge cases.
+- `src/utils/highlightDifferences.test.ts` - 7 tests covering difference-highlighting behaviour.
+- `src/utils/exportComparison.test.ts` - 11 tests covering export-row preparation, review statuses and notes, and matching-key issue data.
 
 Run once:
 
