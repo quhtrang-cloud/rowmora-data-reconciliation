@@ -1,10 +1,10 @@
 # Rowmora
 
-**A simpler way to compare spreadsheets and make sense of data differences.**
+**A simpler way to reconcile data and make sense of discrepancies.**
 
-Rowmora is a responsive web application built with React and TypeScript that helps users compare two datasets, identify missing or differing records, and investigate data inconsistencies.
+Rowmora is a responsive web application built with React and TypeScript that helps users identify, investigate, and track inconsistencies across data sources.
 
-It supports CSV and Excel (`.xlsx`) files, including worksheet and header row selection. Users can match records across sources, map corresponding columns, review differences, track review decisions and notes, save a comparison workspace locally, and export results without checking spreadsheets row by row.
+It supports CSV and Excel (`.xlsx`) files, with worksheet and header row selection, flexible record matching, column mapping, difference highlighting, review tracking, and export capabilities. Users can also save their work locally and resume investigations without starting over.
 
 **[Live Demo](https://rowmora-csv-compare.vercel.app/)**
 
@@ -149,7 +149,7 @@ The application uses a custom React hook for theme management and separates file
 
 ## Testing
 
-Rowmora uses **Vitest** for unit testing and **Playwright** for end-to-end (E2E) browser testing. The latest local runs passed **42 tests**: 29 unit tests and 13 Chromium E2E tests.
+Rowmora uses **Vitest** for unit testing and **Playwright** for end-to-end (E2E) browser testing. The latest local runs passed **29 unit tests** and **51 Playwright E2E executions** across Chromium, Firefox, and WebKit (17 E2E scenarios run on each browser).
 
 ### Unit Testing — Vitest
 
@@ -171,16 +171,23 @@ Run in watch mode:
 npm test
 ```
 
-### End-to-End Testing — Playwright
+### End-to-End Testing - Playwright
 
-The E2E suite includes **13 tests across 2 files**:
+The E2E suite includes **17 tests across 3 files**:
 
-- `tests/upload.spec.ts` — 6 tests covering the upload workflow.
-- `tests/comparison.spec.ts` — 7 tests covering comparison settings, matching keys and column mapping, sample-data comparison, status filtering, source swapping, CSV download, and downloaded CSV content validation.
+- `tests/upload.spec.ts` - 6 tests covering the upload workflow.
+- `tests/comparison.spec.ts` - 7 tests covering comparison settings, matching keys and column mapping, sample-data comparison, status filtering, source swapping, CSV download, and downloaded CSV content validation.
+- `tests/workspace.spec.ts` - 4 tests covering workspace saving to IndexedDB, resuming a saved comparison, persistence of review statuses and notes, and clearing saved workspace data.
 
 The CSV content test parses the downloaded file and checks its headers, comparison statuses, field values, and source records against the sample data. This goes beyond verifying the download filename alone.
 
-Run all E2E tests on Chromium:
+Run all 17 E2E scenarios across Chromium, Firefox, and WebKit (51 executions):
+
+```bash
+npx playwright test --workers=1 --reporter=line
+```
+
+Run on Chromium only:
 
 ```bash
 npx playwright test --project=chromium --workers=1
@@ -192,18 +199,27 @@ Run only the comparison tests:
 npx playwright test tests/comparison.spec.ts --project=chromium --workers=1
 ```
 
-The Playwright configuration also defines Firefox and WebKit projects, but the reported E2E results above are for Chromium only.
+Run only the workspace persistence tests:
+
+```bash
+npx playwright test tests/workspace.spec.ts --project=chromium --workers=1
+```
+
+The latest local cross-browser run passed **17/17 scenarios on Chromium, 17/17 on Firefox, and 17/17 on WebKit**. These are 51 browser executions of 17 distinct scenarios, not 51 distinct test cases.
 
 ### Latest Local Validation
 
 | Check | Result |
 | --- | --- |
 | Vitest unit tests | 29 passed |
-| Playwright E2E tests (Chromium) | 13 passed |
+| Playwright E2E tests (Chromium) | 17 passed |
+| Playwright E2E tests (Firefox) | 17 passed |
+| Playwright E2E tests (WebKit) | 17 passed |
+| Playwright E2E executions (total) | 51 passed (4.1 minutes) |
 | ESLint | Passed |
 | TypeScript compilation and Vite production build | Passed (with a bundle-size warning) |
 
-These results cover selected scenarios, not all application behaviour. They do not establish complete code coverage, cross-browser compatibility, or WCAG conformance.
+These results cover selected scenarios across three browser engines, not all application behaviour. They do not establish complete code coverage, universal cross-browser compatibility, or WCAG conformance.
 
 ### Continuous Integration
 
@@ -343,7 +359,8 @@ rowmora/
 │   └── main.tsx
 ├── tests/
 │   ├── comparison.spec.ts
-│   └── upload.spec.ts
+│   ├── upload.spec.ts
+│   └── workspace.spec.ts
 ├── index.html
 ├── playwright.config.ts
 ├── package.json
@@ -363,7 +380,7 @@ The comparison logic is kept separate from presentation components to make it ea
 
 ## Current Limitations
 
-- Compares two data sources at a time.
+- Currently supports comparing two data sources per session.
 - Requires suitable matching identifiers in both sources.
 - Uses exact value comparison rather than semantic or approximate matching.
 - Does not automatically determine which source is correct or whether a discrepancy is a business error.
@@ -371,14 +388,15 @@ The comparison logic is kept separate from presentation components to make it ea
 - Records with missing or duplicate matching keys require manual review.
 - Review data and saved workspaces are stored locally in the browser, not synchronized between devices.
 - Clearing browser storage or using a different browser may make saved workspaces and reviews unavailable.
-- Automated tests cover core upload and comparison workflows and downloaded comparison CSV content, but not the full save/resume workflow or Excel export content.
+- Automated tests cover core upload, comparison, workspace save/resume, review persistence, workspace clearing, and downloaded comparison CSV content; Excel export content and storage-failure scenarios are not yet covered end to end.
 - Performance with very large datasets has not yet been established.
 
 ## Planned Improvements
 
-- Expand E2E tests for save/resume, review persistence, and Excel export workflows.
-- Extend browser testing to Firefox and WebKit and add automated accessibility audits.
-- Investigate intermittent download-test failures and improve test reliability where needed.
+- Support reconciliation across multiple data sources within a single workspace.
+- Expand E2E tests for Excel export content, storage failures, and unusual workspace data.
+- Add automated accessibility audits and broaden cross-browser coverage for edge cases.
+- Monitor E2E test reliability and investigate regressions if they occur.
 - Search and sorting for comparison results.
 - Performance improvements for larger datasets.
 - Additional validation for unusual file structures, matching-key edge cases, and exported Excel workbook content.
