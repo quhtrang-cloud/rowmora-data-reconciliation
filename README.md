@@ -97,7 +97,7 @@ Rowmora follows a two-step workflow: prepare the data sources, then configure an
 
 ### Step 1: Upload and Prepare
 
-1. Upload CSV or Excel files, or select **Try sample data**.
+1. Upload CSV or Excel files, or select **Use CSV sample**.
 2. For Excel files, choose the worksheet and header row.
 3. Review the data previews to confirm that the files were parsed as expected.
 
@@ -141,31 +141,82 @@ This is different from the **Needs review** status in the record review workflow
 | PapaParse | CSV parsing |
 | ExcelJS | Excel workbook handling and export |
 | Vitest | Automated unit testing |
+| Playwright | End-to-end browser testing |
+| GitHub Actions | Continuous integration |
 | ESLint | Static code analysis |
 
 The application uses a custom React hook for theme management and separates file parsing, comparison logic, export utilities, browser storage, and interface components. Browser localStorage and IndexedDB support local review persistence and workspace resume.
 
 ## Testing
 
-Rowmora uses **Vitest** for automated unit testing. The test suite includes **29 tests across 3 test files**:
+Rowmora uses **Vitest** for unit testing and **Playwright** for end-to-end (E2E) browser testing. The latest local runs passed **42 tests**: 29 unit tests and 13 Chromium E2E tests.
 
-- `compareRows.test.ts` - 11 tests for matching, classification, column mapping, validation, and matching-key edge cases.
-- `highlightDifferences.test.ts` - 7 tests for difference-highlighting behavior.
-- `exportComparison.test.ts` - 11 tests for export-row preparation, review statuses and notes, and matching-key issue data.
+### Unit Testing — Vitest
 
-Run the tests in watch mode:
+The unit suite includes **29 tests across 3 files**:
+
+- `src/utils/compareRows.test.ts` — 11 tests covering record matching, classification, column mapping, validation, and matching-key edge cases.
+- `src/utils/highlightDifferences.test.ts` — 7 tests covering difference-highlighting behaviour.
+- `src/utils/exportComparison.test.ts` — 11 tests covering export-row preparation, review statuses and notes, and matching-key issue data.
+
+Run once:
+
+```bash
+npm run test:run
+```
+
+Run in watch mode:
 
 ```bash
 npm test
 ```
 
-Run the test suite once:
+### End-to-End Testing — Playwright
+
+The E2E suite includes **13 tests across 2 files**:
+
+- `tests/upload.spec.ts` — 6 tests covering the upload workflow.
+- `tests/comparison.spec.ts` — 7 tests covering comparison settings, matching keys and column mapping, sample-data comparison, status filtering, source swapping, CSV download, and downloaded CSV content validation.
+
+The CSV content test parses the downloaded file and checks its headers, comparison statuses, field values, and source records against the sample data. This goes beyond verifying the download filename alone.
+
+Run all E2E tests on Chromium:
 
 ```bash
-npx vitest run
+npx playwright test --project=chromium --workers=1
 ```
 
-These tests validate selected units of application logic. They do not establish complete test coverage, validate downloaded CSV/XLSX files end to end, or demonstrate WCAG conformance. Browser-storage integration tests, accessibility audits, and end-to-end workflow tests remain future work.
+Run only the comparison tests:
+
+```bash
+npx playwright test tests/comparison.spec.ts --project=chromium --workers=1
+```
+
+The Playwright configuration also defines Firefox and WebKit projects, but the reported E2E results above are for Chromium only.
+
+### Latest Local Validation
+
+| Check | Result |
+| --- | --- |
+| Vitest unit tests | 29 passed |
+| Playwright E2E tests (Chromium) | 13 passed |
+| ESLint | Passed |
+| TypeScript compilation and Vite production build | Passed (with a bundle-size warning) |
+
+These results cover selected scenarios, not all application behaviour. They do not establish complete code coverage, cross-browser compatibility, or WCAG conformance.
+
+### Continuous Integration
+
+GitHub Actions is configured in `.github/workflows/ci.yml` to run on pushes to `main` and pull requests targeting `main`. The workflow runs on Ubuntu with Node.js 24 and performs:
+
+- Dependency installation using `npm ci`.
+- ESLint checks using `npm run lint`.
+- Vitest unit tests using `npm run test:run`.
+- TypeScript compilation and a production build using `npm run build`.
+- Chromium installation and Playwright E2E tests.
+- Upload of the Playwright HTML report and, when a job fails, available test artifacts for debugging.
+
+In CI, Playwright is configured to retry a failed test once, capture a trace on its first retry, and treat flaky tests as failures. **This describes the configured workflow; a successful GitHub Actions run must still be verified after opening a pull request.**
 
 ## Getting Started
 
@@ -231,7 +282,7 @@ The CSV examples include product identifiers, names, categories, stock quantitie
 To try them:
 
 1. Select **Start a comparison**.
-2. Choose **Try sample data**.
+2. Choose **Use CSV sample**.
 3. Continue to the comparison settings.
 4. Select the matching identifiers and review the column mappings.
 5. Run the comparison and inspect the results.
@@ -243,6 +294,8 @@ The sample data is illustrative and does not represent live inventory or verifie
 ```text
 rowmora/
 ├── .github/
+│   └── workflows/
+│       └── ci.yml
 ├── docs/
 │   └── images/
 │       ├── comparison-settings.png
@@ -288,7 +341,11 @@ rowmora/
 │   ├── App.css
 │   ├── index.css
 │   └── main.tsx
+├── tests/
+│   ├── comparison.spec.ts
+│   └── upload.spec.ts
 ├── index.html
+├── playwright.config.ts
 ├── package.json
 ├── README.md
 └── vite.config.ts
@@ -314,16 +371,17 @@ The comparison logic is kept separate from presentation components to make it ea
 - Records with missing or duplicate matching keys require manual review.
 - Review data and saved workspaces are stored locally in the browser, not synchronized between devices.
 - Clearing browser storage or using a different browser may make saved workspaces and reviews unavailable.
-- The current automated tests do not cover the full save/resume workflow or actual downloaded files.
+- Automated tests cover core upload and comparison workflows and downloaded comparison CSV content, but not the full save/resume workflow or Excel export content.
 - Performance with very large datasets has not yet been established.
 
 ## Planned Improvements
 
-- Integration and end-to-end tests for upload, comparison, review, export, and save/resume workflows.
-- Continuous integration for automated test and build checks.
+- Expand E2E tests for save/resume, review persistence, and Excel export workflows.
+- Extend browser testing to Firefox and WebKit and add automated accessibility audits.
+- Investigate intermittent download-test failures and improve test reliability where needed.
 - Search and sorting for comparison results.
 - Performance improvements for larger datasets.
-- Additional validation for unusual file structures, exported file content, and edge cases.
+- Additional validation for unusual file structures, matching-key edge cases, and exported Excel workbook content.
 - More advanced reconciliation rules for business datasets.
 
 ## Deployment
